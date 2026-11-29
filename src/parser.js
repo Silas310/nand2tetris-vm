@@ -52,16 +52,38 @@ class Parser {
     ) return 'C_ARITHMETIC';
 
     // C_LABEL, C_GOTO, C_IF, C_FUNCTION, C_RETURN, C_CALL
+    if (this.currentCommand.startsWith('label')) return 'C_LABEL';
+    if (this.currentCommand.startsWith('goto')) return 'C_GOTO';
+    if (this.currentCommand.startsWith('if-goto')) return 'C_IF';
+    if (this.currentCommand.startsWith('function')) return 'C_FUNCTION';
+    if (this.currentCommand.startsWith('return')) return 'C_RETURN';
+    if (this.currentCommand.startsWith('call')) return 'C_CALL';
+
+    return null; // Return null for unrecognized command types.
   }
 
-  arg1() {
+  arg1(commandType) {
     const args = this.currentCommand.split(' ');
-    if (this.commandType() === 'C_ARITHMETIC') {
-      return args[0]; // For arithmetic commands, the command itself is the first argument.
-    } else {
-      return args[1]; // For other commands, the first argument is the second word.
+    // if (this.commandType() === 'C_ARITHMETIC') {
+    //   return args[0]; // For arithmetic commands, the command itself is the first argument.
+    // } else {
+    //   return args[1]; // For other commands, the first argument is the second word.
+    // }
+
+    switch (commandType) {
+      case 'C_ARITHMETIC':
+        return args[0]; // For arithmetic commands, the command itself is the first argument.
+      case 'C_PUSH':
+      case 'C_POP':
+      case 'C_LABEL':
+      case 'C_GOTO':
+      case 'C_IF':
+      case 'C_FUNCTION':
+      case 'C_CALL':
+        return args[1]; // For other commands, the first argument is the second word.
+      default:
+        return null; // Return null for unrecognized command types.
     }
-    return null; // Return null if there are no arguments (e.g., for C_RETURN).
   }
 
   arg2() {

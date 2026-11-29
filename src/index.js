@@ -3,14 +3,14 @@ const path = require('path');
 const Parser = require('./parser');
 const CodeWriter = require('./codeWriter');
 
-
-const inputPath = process.argv[2];
-
+const args = process.argv.slice(2);
+const skipInit = args.includes('--no-init');
+const inputPath = args.find(arg => !arg.startsWith('--'));
 
 function validatePathIsProvided() {
   if (!inputPath) { // no path provided
     console.error('Error: No input path provided.');
-    console.error('Usage: npm start <input.vm | input-directory>');
+    console.error('Usage: npm start <input.vm | input-directory> [--no-init]');
     process.exit(1);
   }
 }
@@ -65,6 +65,22 @@ function createOutputPath(outputDirectory, baseName) {
   return path.join(outputDirectory, `${baseName}.asm`);
 }
 
+function hasSysInit(vmFilePaths) {
+  for (const filePath of vmFilePaths) {
+    const parser = Parser.fromFile(filePath);
+    while (parser.hasMoreCommands()) {
+      parser.advance();
+      if (
+        parser.commandType() === 'C_FUNCTION' &&
+        parser.arg1('C_FUNCTION') === 'Sys.init'
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function translateVMFile(vmFilePath, writer) {
   // more commands -> advance -> read command type -> write to output file
   const parser = Parser.fromFile(vmFilePath);
@@ -79,13 +95,37 @@ function translateVMFile(vmFilePath, writer) {
       case 'C_POP':
         writer.writePushPop(
           commandType,
-          parser.arg1(),
+          parser.arg1(commandType),
           parser.arg2()
         );
         break;
 
       case 'C_ARITHMETIC':
-        writer.writeArithmetic(parser.arg1());
+        writer.writeArithmetic(parser.arg1(commandType));
+        break;
+
+      case 'C_LABEL':
+        writer.writeLabel(parser.arg1(commandType));
+        break;
+
+      case 'C_GOTO':
+        writer.writeGoto(parser.arg1(commandType));
+        break;
+
+      case 'C_IF':
+        writer.writeIf(parser.arg1(commandType));
+        break;
+
+      case 'C_FUNCTION':
+        writer.writeFunction(parser.arg1(commandType), Number(parser.arg2()));
+        break;
+
+      case 'C_CALL':
+        writer.writeCall(parser.arg1(commandType), Number(parser.arg2()));
+        break;
+
+      case 'C_RETURN':
+        writer.writeReturn();
         break;
 
       default:
@@ -93,7 +133,6 @@ function translateVMFile(vmFilePath, writer) {
     }
   }
 }
-
 
 validatePathIsProvided();
 validatePathExists();
@@ -115,6 +154,13 @@ if (pathType === 'directory') {
 const outputDirectory = createOutputDirectoryIfNotExists('out');
 const outputPath = createOutputPath(outputDirectory, outputBaseName);
 const assemblyWriter = new CodeWriter(outputPath);
+
+const autoInit = pathType === 'directory' && hasSysInit(vmFiles);
+const shouldWriteInit = skipInit ? false : autoInit;
+
+if (shouldWriteInit) {
+  assemblyWriter.writeInit();
+}
 
 for (const vmFilePath of vmFiles) {
   translateVMFile(vmFilePath, assemblyWriter);
