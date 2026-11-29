@@ -50,6 +50,8 @@ class Parser {
      if (
       C_ARITHMETIC_COMMANDS.includes(this.currentCommand)
     ) return 'C_ARITHMETIC';
+
+    // C_LABEL, C_GOTO, C_IF, C_FUNCTION, C_RETURN, C_CALL
   }
 
   arg1() {

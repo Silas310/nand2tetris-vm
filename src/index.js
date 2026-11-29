@@ -3,55 +3,72 @@ const path = require('path');
 const Parser = require('./parser');
 const CodeWriter = require('./codeWriter');
 
+
 const inputPath = process.argv[2];
 
-if (!inputPath) { // no path provided
-  console.error('Usage: npm start <input.vm | input-directory>');
-  process.exit(1);
+
+function validatePathIsProvided() {
+  if (!inputPath) { // no path provided
+    console.error('Error: No input path provided.');
+    console.error('Usage: npm start <input.vm | input-directory>');
+    process.exit(1);
+  }
 }
 
-if (!fs.existsSync(inputPath)) { // path does not exist
-  console.error(`Input path not found: ${inputPath}`);
-  process.exit(1);
+function validatePathExists() {
+  if (!fs.existsSync(inputPath)) { // path does not exist
+    console.error(`Input path not found: ${inputPath}`);
+    process.exit(1);
+  }
 }
 
-const stat = fs.statSync(inputPath); // check if it's a file or directory
+function checkPathOrDirectory() {
+  const stat = fs.statSync(inputPath);
+  if (!stat.isDirectory() && !stat.isFile()) {
+    console.error(`Input path is neither a file nor a directory: ${inputPath}`);
+    process.exit(1);
+  }
+  return stat.isDirectory() ? 'directory' : 'file';
+}
 
-let vmFiles = [];
-let outputBaseName = '';
-
-if (stat.isDirectory()) { // if it's a directory
-  vmFiles = fs // read all .vm files in the directory
-    .readdirSync(inputPath) // read all files in the directory
+function readAllVMFilesInDirectory(directoryPath) {
+  const vmFiles = fs
+    .readdirSync(directoryPath) // read all files in the directory
     .filter(file => path.extname(file).toLowerCase() === '.vm') // filter only .vm files
-    .map(file => path.join(inputPath, file)) // get full path of each .vm file
+    .map(file => path.join(directoryPath, file)) // get full path of each .vm file
     .sort(); // sort files alphabetically for consistent output
 
-  if (vmFiles.length === 0) { // no .vm files found in the directory
-    console.error(`No .vm files found in directory: ${inputPath}`);
+  if (vmFiles.length === 0) {
+    console.error(`No .vm files found in directory: ${directoryPath}`);
     process.exit(1);
   }
 
-  outputBaseName = path.basename(inputPath);
-} else { // if it's a file
-  if (path.extname(inputPath).toLowerCase() !== '.vm') {
-    console.error(`Input file must have .vm extension: ${inputPath}`);
-    process.exit(1);
-  }
-
-  vmFiles = [inputPath];
-  outputBaseName = path.basename(inputPath, '.vm');
+  return vmFiles;
 }
 
-const outputDirectory = path.join(__dirname, '..', 'out');
-fs.mkdirSync(outputDirectory, { recursive: true });
+function checkItsVMExtension(filePath) {
+  if (path.extname(filePath).toLowerCase() !== '.vm') {
+    console.error(`Input file must have .vm extension: ${filePath}`);
+    process.exit(1);
+  }
+}
 
-const outputPath = path.join(outputDirectory, `${outputBaseName}.asm`);
-const assemblyWriter = new CodeWriter(outputPath);
+function createOutputDirectoryIfNotExists(directoryName) {
+  const outputDir = path.resolve(process.cwd(), directoryName);
+  if (!fs.existsSync(outputDir)) {
+    fs.mkdirSync(outputDir, { recursive: true });
+  }
+  return outputDir;
+}
 
-for (const vmFilePath of vmFiles) {
+function createOutputPath(outputDirectory, baseName) {
+  return path.join(outputDirectory, `${baseName}.asm`);
+}
+
+function translateVMFile(vmFilePath, writer) {
+  // more commands -> advance -> read command type -> write to output file
   const parser = Parser.fromFile(vmFilePath);
-  assemblyWriter.setFileName(path.basename(vmFilePath, '.vm'));
+  writer.setFileName(path.basename(vmFilePath, '.vm'));
 
   while (parser.hasMoreCommands()) {
     parser.advance();
@@ -60,7 +77,7 @@ for (const vmFilePath of vmFiles) {
     switch (commandType) {
       case 'C_PUSH':
       case 'C_POP':
-        assemblyWriter.writePushPop(
+        writer.writePushPop(
           commandType,
           parser.arg1(),
           parser.arg2()
@@ -68,7 +85,7 @@ for (const vmFilePath of vmFiles) {
         break;
 
       case 'C_ARITHMETIC':
-        assemblyWriter.writeArithmetic(parser.arg1());
+        writer.writeArithmetic(parser.arg1());
         break;
 
       default:
@@ -77,26 +94,31 @@ for (const vmFilePath of vmFiles) {
   }
 }
 
+
+validatePathIsProvided();
+validatePathExists();
+const pathType = checkPathOrDirectory();
+
+let vmFiles = [];
+let outputBaseName = '';
+
+if (pathType === 'directory') {
+  vmFiles = readAllVMFilesInDirectory(inputPath);
+  outputBaseName = path.basename(inputPath); // helper to name the output file
+} else if (pathType === 'file') { // if it's a file
+  checkItsVMExtension(inputPath);
+
+  vmFiles = [inputPath];
+  outputBaseName = path.basename(inputPath, '.vm');
+}
+
+const outputDirectory = createOutputDirectoryIfNotExists('out');
+const outputPath = createOutputPath(outputDirectory, outputBaseName);
+const assemblyWriter = new CodeWriter(outputPath);
+
+for (const vmFilePath of vmFiles) {
+  translateVMFile(vmFilePath, assemblyWriter);
+}
+
 assemblyWriter.close();
 console.log(`${outputBaseName}.asm compiled from: ${inputPath}`);
-
-
-
-// const outputFileName = filePath // split, get last part and replace .vm with .asm
-//   .split('/')
-//   .at(-1)
-//   .replace('.vm', '.asm');
-// console.log('out file name: ', outputFileName);
-
-
-// const parser = Parser.fromFile('./tests/StackArithmetic/SimpleAdd/SimpleAdd.vm'); // file
-// const manualParser = Parser.fromString("push constant 10 ; push constant 20 ; add ;"); // array
-
-// console.log('from file: \n', parser);
-// console.log('from string', manualParser);
-
-// manualParser.advance();
-// console.log('current command: ', manualParser.currentCommand);
-// console.log('command type: ', manualParser.commandType());
-// console.log('arg1: ', manualParser.arg1());
-// console.log('arg2: ', manualParser.arg2());
